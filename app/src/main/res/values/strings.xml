@@ -1,0 +1,29 @@
+<resources>
+    <string name="app_name">Price Hub</string>
+    <string name="tagline_subtitle">Instant Price Check • Google Docs Sync</string>
+    <string name="search_placeholder">Search model, brand, charger, cable, price…</string>
+    <string name="tab_all">All</string>
+    <string name="tab_phones">Phones</string>
+    <string name="tab_accessories">Accessories</string>
+    <string name="customer_mode_on">Customer View (Costs Hidden)</string>
+    <string name="customer_mode_off">Shopkeeper View (Full Margin)</string>
+    <string name="sync_google_docs">Google Docs Sync</string>
+    <string name="add_product">Add Product</string>
+    <string name="edit_product">Edit Product</string>
+    <string name="label_buying_price">Buying Price (Cost)</string>
+    <string name="label_selling_price">Selling Price</string>
+    <string name="label_brand">Phone Brand</string>
+    <string name="label_category">Accessory Category</string>
+    <string name="label_model_name">Model / Product Name</string>
+    <string name="phone_margin_rule">+10% Profit • Rounded up to next 10</string>
+    <string name="accessory_margin_rule">+20% Profit • Rounded up to next 10</string>
+    <string name="btn_save">Save Product</string>
+    <string name="btn_delete">Delete</string>
+    <string name="btn_cancel">Cancel</string>
+    <string name="btn_sync_pull">Pull from Google Doc</string>
+    <string name="btn_sync_push">Push to Google Doc</string>
+    <string name="btn_create_doc">Create New Google Doc</string>
+    <string name="btn_connect_google">Authorize Google Docs &amp; Drive</string>
+    <string name="empty_catalog_title">No Products in Local Database</string>
+    <string name="empty_catalog_subtitle">Sync from your Google Doc, import JSON, or add a new phone or accessory.</string>
+</resources>

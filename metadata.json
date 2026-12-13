@@ -1,0 +1,6 @@
+{
+  "name": "Price Hub",
+  "description": "Clean light frosted-glass price manager for phones and accessories with smart profit calculation and Google Docs sync.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
