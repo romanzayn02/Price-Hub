@@ -326,6 +326,7 @@ fun PrismPriceHubApp(
     try {
       val scopes = listOf(
           Scope("https://www.googleapis.com/auth/documents"),
+          Scope("https://www.googleapis.com/auth/drive.metadata.readonly"),
           Scope("https://www.googleapis.com/auth/drive.file")
       )
       val builder = AuthorizationRequest.builder().setRequestedScopes(scopes)

@@ -163,6 +163,47 @@ class CatalogRepositoryTest {
   }
 
   @Test
+  fun syncNow_whenNoDocFoundAndLocalEmpty_doesNotCreateEmptyDoc() = runTest {
+    syncPreferences.updateGoogleDocLink("", "Price Hub - Catalog")
+    syncPreferences.updateAccessToken("ya29.test_token")
+    syncPreferences.setHasPendingLocalChanges(false)
+    fakeDocsClient.discoveredDoc = null
+
+    val result = repository.syncNow(manualTrigger = true)
+    assertTrue(result.isFailure)
+    assertEquals(0, fakeDocsClient.createDocCalls)
+    assertEquals("", syncPreferences.settingsFlow.first().googleDocId)
+  }
+
+  @Test
+  fun syncNow_whenSharedCatalogDocDiscovered_linksAndPullsWithoutCreatingNewDoc() = runTest {
+    val sharedItem = ProductEntity(
+        id = "phone_samsung_a55",
+        type = ProductType.PHONE.key,
+        groupName = "Samsung",
+        title = "A55",
+        buyingPrice = 40000,
+        sellingPrice = 44000
+    )
+    syncPreferences.updateGoogleDocLink("", "Price Hub - Catalog")
+    syncPreferences.updateAccessToken("ya29.test_token")
+    syncPreferences.setHasPendingLocalChanges(false)
+    fakeDocsClient.discoveredDoc = GoogleDocFileSummary(
+        id = "shared_doc_1",
+        name = "Price Hub - Catalog",
+        isShared = true
+    )
+    fakeDocsClient.pullResult = Result.success("Price Hub - Catalog" to listOf(sharedItem))
+
+    val result = repository.syncNow(manualTrigger = true)
+    assertTrue(result.isSuccess)
+    assertEquals(0, fakeDocsClient.createDocCalls)
+    assertEquals(1, fakeDocsClient.pullCalls)
+    assertEquals("shared_doc_1", syncPreferences.settingsFlow.first().googleDocId)
+    assertEquals(listOf(sharedItem), database.productDao().getAllProductsSnapshot())
+  }
+
+  @Test
   fun tokenCipher_handlesBlankAndLegacyPlaintext() {
     assertEquals("", TokenCipher.encrypt(""))
     assertEquals("", TokenCipher.decrypt(""))
@@ -174,7 +215,9 @@ class CatalogRepositoryTest {
   private class FakeDocsSyncClient : DocsSyncClient {
     var pullCalls = 0
     var pushCalls = 0
+    var createDocCalls = 0
     var lastPushedJson: String? = null
+    var discoveredDoc: GoogleDocFileSummary? = null
     var pullResult: Result<Pair<String, List<ProductEntity>>> =
         Result.success("Shop Catalog" to emptyList())
     var pushResult: Result<String> = Result.success("Shop Catalog")
@@ -195,7 +238,7 @@ class CatalogRepositoryTest {
         accessToken: String,
         signedInEmail: String,
         onTokenRefreshed: (suspend (String) -> Unit)?
-    ): GoogleDocFileSummary? = null
+    ): GoogleDocFileSummary? = discoveredDoc
 
     override suspend fun createNewGoogleDocWithCatalog(
         accessToken: String,
@@ -203,7 +246,10 @@ class CatalogRepositoryTest {
         catalogJson: String,
         signedInEmail: String,
         onTokenRefreshed: (suspend (String) -> Unit)?
-    ): Result<GoogleDocFileSummary> = Result.success(GoogleDocFileSummary("created_id", title))
+    ): Result<GoogleDocFileSummary> {
+      createDocCalls++
+      return Result.success(GoogleDocFileSummary("created_id", title))
+    }
 
     override suspend fun pullCatalogFromGoogleDoc(
         rawDocIdOrUrl: String,

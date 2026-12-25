@@ -1028,8 +1028,24 @@ fun SettingsScreen(
                         text = doc.name,
                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
+                    if (doc.isShared) {
+                      Surface(
+                          shape = RoundedCornerShape(6.dp),
+                          color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                      ) {
+                        Text(
+                            text = "Shared",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                      }
+                    }
                   }
                 }
               }

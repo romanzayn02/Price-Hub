@@ -237,6 +237,13 @@ class CatalogRepository(
           settings = syncPreferences.settingsFlow.first()
         } else if (manualTrigger) {
           val snapshot = productDao.getAllProductsSnapshot()
+          if (snapshot.isEmpty()) {
+            return@withLock Result.failure(
+                IllegalStateException(
+                    "No existing Price Hub / Catalog Google Doc found in your Drive or Shared with me. Open Settings to pick your shared Doc, paste its link, or create a new Doc."
+                )
+            )
+          }
           val json = CatalogJsonSerializer.serializeCatalogToJson(snapshot)
           val createdRes = docsSyncService.createNewGoogleDocWithCatalog(
               accessToken = settings.oauthAccessToken,

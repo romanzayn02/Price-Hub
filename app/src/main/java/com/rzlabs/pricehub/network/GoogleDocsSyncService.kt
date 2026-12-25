@@ -10,6 +10,7 @@ import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.Scope
 import java.io.IOException
+import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.tasks.await
@@ -25,7 +26,8 @@ import org.json.JSONObject
 data class GoogleDocFileSummary(
     val id: String,
     val name: String,
-    val modifiedTime: String = ""
+    val modifiedTime: String = "",
+    val isShared: Boolean = false
 )
 
 interface DocsSyncClient {
@@ -105,6 +107,7 @@ class GoogleDocsSyncService(private val context: Context? = null) : DocsSyncClie
     try {
       val scopes = listOf(
           Scope("https://www.googleapis.com/auth/documents"),
+          Scope("https://www.googleapis.com/auth/drive.metadata.readonly"),
           Scope("https://www.googleapis.com/auth/drive.file")
       )
       val builder = AuthorizationRequest.builder().setRequestedScopes(scopes)
@@ -124,7 +127,7 @@ class GoogleDocsSyncService(private val context: Context? = null) : DocsSyncClie
     if (signedInEmail.isNotBlank() && signedInEmail.contains("@")) {
       try {
         val scopeStr =
-            "oauth2:https://www.googleapis.com/auth/documents https://www.googleapis.com/auth/drive.file"
+            "oauth2:https://www.googleapis.com/auth/documents https://www.googleapis.com/auth/drive.metadata.readonly https://www.googleapis.com/auth/drive.file"
         val token = GoogleAuthUtil.getToken(appCtx, Account(signedInEmail.trim(), "com.google"), scopeStr)
         if (!token.isNullOrBlank()) {
           return@withContext token
@@ -140,6 +143,25 @@ class GoogleDocsSyncService(private val context: Context? = null) : DocsSyncClie
       accessToken: String,
       signedInEmail: String,
       onTokenRefreshed: (suspend (String) -> Unit)?
+  ): Result<List<GoogleDocFileSummary>> {
+    val url = "https://www.googleapis.com/drive/v3/files" +
+        "?q=mimeType%3D'application/vnd.google-apps.document'%20and%20trashed%3Dfalse" +
+        "&pageSize=50&orderBy=modifiedTime%20desc" +
+        "&includeItemsFromAllDrives=true&supportsAllDrives=true" +
+        "&fields=files(id,name,modifiedTime,shared)"
+    return queryDriveDocs(
+        queryUrl = url,
+        accessToken = accessToken,
+        signedInEmail = signedInEmail,
+        onTokenRefreshed = onTokenRefreshed
+    )
+  }
+
+  private suspend fun queryDriveDocs(
+      queryUrl: String,
+      accessToken: String,
+      signedInEmail: String,
+      onTokenRefreshed: (suspend (String) -> Unit)?
   ): Result<List<GoogleDocFileSummary>> = withContext(Dispatchers.IO) {
     val activeToken = resolveActiveToken(accessToken, signedInEmail, onTokenRefreshed)
     if (activeToken.isBlank()) {
@@ -148,17 +170,13 @@ class GoogleDocsSyncService(private val context: Context? = null) : DocsSyncClie
       )
     }
     try {
-      val url = "https://www.googleapis.com/drive/v3/files" +
-          "?q=mimeType%3D'application/vnd.google-apps.document'%20and%20trashed%3Dfalse" +
-          "&pageSize=20&orderBy=modifiedTime%20desc&fields=files(id,name,modifiedTime)"
-
       val (_, responsePair) = executeWith401Retry(
           initialToken = activeToken,
           signedInEmail = signedInEmail,
           onTokenRefreshed = onTokenRefreshed
       ) { token ->
         val request = Request.Builder()
-            .url(url)
+            .url(queryUrl)
             .cacheControl(CacheControl.FORCE_NETWORK)
             .addHeader("Authorization", "Bearer $token")
             .addHeader("Cache-Control", "no-cache, no-store, max-age=0")
@@ -185,7 +203,8 @@ class GoogleDocsSyncService(private val context: Context? = null) : DocsSyncClie
             GoogleDocFileSummary(
                 id = item.optString("id"),
                 name = item.optString("name", "Untitled Doc"),
-                modifiedTime = item.optString("modifiedTime", "")
+                modifiedTime = item.optString("modifiedTime", ""),
+                isShared = item.optBoolean("shared", false)
             )
         )
       }
@@ -200,12 +219,50 @@ class GoogleDocsSyncService(private val context: Context? = null) : DocsSyncClie
       signedInEmail: String,
       onTokenRefreshed: (suspend (String) -> Unit)?
   ): GoogleDocFileSummary? = withContext(Dispatchers.IO) {
-    val docsRes = listUserGoogleDocs(accessToken, signedInEmail, onTokenRefreshed)
-    val docs = docsRes.getOrNull() ?: return@withContext null
-    docs.firstOrNull {
-      it.name.contains("Price Hub", ignoreCase = true) ||
-          it.name.contains("Catalog", ignoreCase = true)
+    val searchQuery = "mimeType='application/vnd.google-apps.document' and trashed=false and " +
+        "(name contains 'Price Hub' or name contains 'Catalog')"
+    val encodedQ = URLEncoder.encode(searchQuery, "UTF-8").replace("+", "%20")
+    val searchUrl = "https://www.googleapis.com/drive/v3/files" +
+        "?q=$encodedQ" +
+        "&pageSize=30&orderBy=modifiedTime%20desc" +
+        "&includeItemsFromAllDrives=true&supportsAllDrives=true" +
+        "&fields=files(id,name,modifiedTime,shared)"
+
+    val searched = queryDriveDocs(
+        queryUrl = searchUrl,
+        accessToken = accessToken,
+        signedInEmail = signedInEmail,
+        onTokenRefreshed = onTokenRefreshed
+    ).getOrNull().orEmpty()
+
+    val candidates = if (searched.isNotEmpty()) {
+      searched
+    } else {
+      listUserGoogleDocs(accessToken, signedInEmail, onTokenRefreshed)
+          .getOrNull()
+          .orEmpty()
+          .filter {
+            it.name.contains("Price Hub", ignoreCase = true) ||
+                it.name.contains("Catalog", ignoreCase = true)
+          }
     }
+
+    if (candidates.isEmpty()) return@withContext null
+    if (candidates.size == 1) return@withContext candidates.first()
+
+    val prioritized = candidates.sortedByDescending { it.isShared }
+    for (candidate in prioritized.take(5)) {
+      val pulled = pullCatalogFromGoogleDoc(
+          rawDocIdOrUrl = candidate.id,
+          accessToken = accessToken,
+          signedInEmail = signedInEmail,
+          onTokenRefreshed = onTokenRefreshed
+      )
+      if (pulled.isSuccess && pulled.getOrNull()?.second?.isNotEmpty() == true) {
+        return@withContext candidate
+      }
+    }
+    prioritized.first()
   }
 
   override suspend fun createNewGoogleDocWithCatalog(
